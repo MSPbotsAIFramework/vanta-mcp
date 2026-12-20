@@ -65,3 +65,43 @@ def register(
             return json.dumps(result, separators=(",", ":"), ensure_ascii=False)
         except ToolError as exc:
             return exc.to_json()
+
+    @mcp.tool(
+        annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
+        meta={"category": "vendors", "tags": ["vanta", "reports"], "requiresExplicitGrant": False},
+    )
+    async def vanta_vendor_page_summary(
+        limit: int = client.DEFAULT_LIMIT, cursor: str | None = None
+    ) -> str:
+        """Count active and other vendors on one page without names or risk records."""
+        try:
+            vanta = await client.build_client(client_factory(), settings)
+            size = client.clamp_limit(limit)
+            raw = await vanta.get("vendors", params={"pageSize": size, "pageCursor": cursor})
+            result = client.normalize_list_envelope(raw)
+            rows = result["data"]
+            if (
+                not isinstance(rows, list)
+                or len(rows) > size
+                or any(not isinstance(row, dict) for row in rows)
+            ):
+                raise ValueError
+            active = sum(1 for r in rows if r.get("status") == "ACTIVE")
+            next_cursor = result["next_cursor"] if result["has_more"] else None
+            if result["has_more"] and (
+                not isinstance(next_cursor, str) or not 1 <= len(next_cursor) <= 2048
+            ):
+                raise ValueError
+            return json.dumps(
+                {
+                    "count": len(rows),
+                    "active": active,
+                    "other": len(rows) - active,
+                    "has_more": result["has_more"],
+                    "next_cursor": next_cursor,
+                }
+            )
+        except ToolError as exc:
+            return ToolError(exc.code, "Vendor summary unavailable").to_json()
+        except (TypeError, KeyError, AttributeError, ValueError):
+            return ToolError("upstream_error", "Invalid vendor page").to_json()

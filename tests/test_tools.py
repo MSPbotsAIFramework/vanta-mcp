@@ -21,6 +21,7 @@ from vanta_mcp.middleware import _vanta_credentials_var
 from vanta_mcp.server import create_mcp_server
 
 EXPECTED_TOOLS = {
+    "vanta_vendor_page_summary",
     "vanta_get_controls",
     "vanta_get_tests",
     "vanta_get_documents",
@@ -89,7 +90,7 @@ def test_tools_list_snapshot():
     names = {t.name for t in tools}
 
     assert names == EXPECTED_TOOLS
-    assert len(EXPECTED_TOOLS) == 7
+    assert len(EXPECTED_TOOLS) == 8
     for tool in tools:
         assert tool.annotations is not None
         assert tool.annotations.readOnlyHint is True
@@ -519,3 +520,15 @@ async def test_next_cursor_round_trip_and_final_page_has_more_false(fake_client)
     assert result["next_cursor"] is None
     _, _, params = fake.calls[0]
     assert params["pageCursor"] == "cursor-1"
+
+@pytest.mark.asyncio
+async def test_vendor_page_summary(fake_client):
+    page={"data":[{"status":"ACTIVE","name":"hidden"},{"status":"OTHER","category":"hidden"}],"pageInfo":{"hasNextPage":True,"endCursor":"next"}}
+    mock=fake_client({"vendors":{"list":{"results":page}}})
+    fn=_tool_fn(_mcp(),"vanta_vendor_page_summary")
+    result=json.loads(await fn(limit=2,cursor="first"))
+    assert result=={"active":1,"other":1,"count":2,"has_more":True,"next_cursor":"next"}
+    assert mock.calls==[("vendors",None,{"pageSize":2,"pageCursor":"first"})]
+    assert "upstream_error" in await fn(limit=1)
+    page["pageInfo"]["endCursor"]={"hidden":"data"}
+    assert "upstream_error" in await fn(limit=2)

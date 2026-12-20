@@ -10,6 +10,7 @@ cost is accepted in exchange for that isolation guarantee.
 import asyncio
 
 import httpx
+from ._cookies import no_cookies
 
 from .config import Settings
 from .errors import ToolError
@@ -25,7 +26,7 @@ _token_http_client: httpx.AsyncClient | None = None
 def _get_token_http_client() -> httpx.AsyncClient:
     global _token_http_client
     if _token_http_client is None:
-        _token_http_client = httpx.AsyncClient(timeout=_TIMEOUT)
+        _token_http_client = httpx.AsyncClient(timeout=_TIMEOUT, cookies=no_cookies(), follow_redirects=False)
     return _token_http_client
 
 

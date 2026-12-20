@@ -11,6 +11,7 @@ import asyncio
 from typing import Any
 
 import httpx
+from ._cookies import no_cookies
 
 from .auth import fetch_access_token
 from .config import Settings
@@ -31,7 +32,7 @@ _http_client: httpx.AsyncClient | None = None
 def _get_http_client() -> httpx.AsyncClient:
     global _http_client
     if _http_client is None:
-        _http_client = httpx.AsyncClient(timeout=_TIMEOUT)
+        _http_client = httpx.AsyncClient(timeout=_TIMEOUT, cookies=no_cookies(), follow_redirects=False)
     return _http_client
 
 
