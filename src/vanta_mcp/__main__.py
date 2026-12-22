@@ -3,6 +3,7 @@ import sys
 from .config import get_settings
 from .middleware import GatewayCredentialsMiddleware
 from .server import create_mcp_server
+from .tools import explicit
 
 
 def build_app(mcp, settings):
@@ -34,7 +35,7 @@ def build_app(mcp, settings):
 
 def main() -> None:
     settings = get_settings()
-    mcp = create_mcp_server(settings)
+    mcp = create_mcp_server(settings, check_grant=explicit.opened)
 
     import uvicorn
 

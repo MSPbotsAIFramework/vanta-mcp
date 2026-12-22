@@ -1731,7 +1731,7 @@ OPS = [{'name': 'vanta_list_business_units',
  {'name': 'vanta_get_framework_controls_export',
   'method': 'GET',
   'path': '/v1/frameworks/exports/{exportId}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get framework controls export status. Checks an existing controls export without starting another job. A completed export '
              'includes a presigned CSV download URL valid for one hour, without requiring an app session. Read this endpoint again to '
              'refresh an expired link. RUNNING means no result is available yet, including for unknown or expired export IDs. FAILED means '
