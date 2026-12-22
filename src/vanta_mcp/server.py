@@ -19,7 +19,7 @@ SERVICE_INSTRUCTIONS = (
 )
 
 
-def create_mcp_server(settings: Settings) -> FastMCP:
+def create_mcp_server(settings: Settings, check_grant=None) -> FastMCP:
     """Build the FastMCP server instance and register all Vanta tools.
 
     `stateless_http=True` is required (not just "no session stickiness") --
@@ -55,5 +55,16 @@ def create_mcp_server(settings: Settings) -> FastMCP:
     people.register(mcp, client_factory, settings)
     monitored_computers.register(mcp, client_factory, settings)
     issues.register(mcp, client_factory, settings)
+
+    # Spec-generated tools: every one (reads included) is off by default and is only
+    # registered when the server supplies check_grant (explicit-grant gate).
+    from .generated_client import GeneratedClient
+    from .tools import generated
+
+    def generated_factory():
+        credentials = client_factory()
+        return None if credentials is None else GeneratedClient(credentials, settings)
+
+    generated.register(mcp, generated_factory, check_grant=check_grant)
 
     return mcp
