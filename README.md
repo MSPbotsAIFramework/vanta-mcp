@@ -204,9 +204,11 @@ curl -i -X POST http://localhost:8080/mcp \
 
 ## Known Limitations
 
-- **No write tools in v1** — the ticket asked for "live access", not changes; see
-  `docs/tickets/PRD-21248.md` § Decisions made by DEV01 for the reasoning and how to
-  request a write capability as a fast follow.
+- **The 7 built-in tools are read-only.** The rest of the public API (reads, restricted reads, writes, deletes, file
+  upload and download; `vanta_*` generated tools) is registered switched off: each carries
+  `_meta.requiresExplicitGrant` and is listed and callable only for requests that send `x-mspbots-explicit-tools: 1`.
+  Writes are sent once and never retried; file uploads take `{"filename", "content_base64"}` objects and downloads
+  return the file (up to 1,000,000 bytes) as base64 or text. Not yet tested with a live account.
 - **No Vanta Gov support** — only `api.vanta.com` (commercial tenants) is supported; no
   MSPbots tenant on Vanta Gov is known (see § Decisions made by DEV01, OQ2).
 - **Token-endpoint rate limit (5 req/min, shared across all of this OAuth client's API

@@ -22,7 +22,7 @@ CLASSES = ("write", "high_risk", "restricted_read")
 
 
 def _read_ops():
-    return [op for op in OPS if op["cls"] == "read" and op["name"] not in ()]
+    return [op for op in OPS if op["cls"] == "read"]
 
 
 def _simple(op):
@@ -85,7 +85,7 @@ def test_listed_only_with_the_header(gated):
     before = tools(gated("tools/list"))
     after = tools(gated("tools/list", headers=OPEN))
     new = set(after) - set(before)
-    assert new == {op["name"] for op in _read_ops()} and new
+    assert new == {op["name"] for op in OPS} and new
     assert all(after[n]["_meta"][explicit.MARK] is True for n in new)
     assert {n: after[n] for n in before} == before
     assert set(tools(gated("tools/list"))) == set(before)
@@ -108,12 +108,15 @@ def test_runs_with_the_header(gated):
 
 
 @pytest.mark.parametrize("cls", CLASSES)
-def test_the_header_does_not_open_writes_or_secrets(gated, cls):
-    names = [op["name"] for op in OPS if op["cls"] == cls]
+def test_every_class_is_hidden_without_the_header_and_listed_with_it(gated, cls):
+    names = {op["name"] for op in OPS if op["cls"] == cls}
+    assert names
+    assert not names & set(tools(gated("tools/list")))
     listed = tools(gated("tools/list", headers=OPEN))
-    assert not set(names) & set(listed)
-    for name in names:
-        result = gated("tools/call", {"name": name, "arguments": {"confirm": True}}, OPEN)
+    assert names <= set(listed)
+    assert all(listed[n]["_meta"][explicit.MARK] is True for n in names)
+    for name in sorted(names)[:5]:
+        result = gated("tools/call", {"name": name, "arguments": {}})
         assert result["isError"] and "Unknown tool" in result["content"][0]["text"]
     assert not gated.sent
 
