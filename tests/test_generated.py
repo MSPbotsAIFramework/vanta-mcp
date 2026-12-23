@@ -16,6 +16,7 @@ except ImportError:  # standalone fastmcp>=2 (async registry accessors)
     _V1 = False
 
 from vanta_mcp.tools import generated as G
+from vanta_mcp.tools import generated_notes as N
 from vanta_mcp.tools.generated_ops import OPS
 from vanta_mcp.config import Settings
 from vanta_mcp.generated_client import GeneratedClient
@@ -129,7 +130,7 @@ def _args(op):
 
 _GRANT = {"fn": lambda n: True}
 _APP = FastMCP("t")
-G.register(_APP, FACTORY, check_grant=lambda n: _GRANT["fn"](n), served=("read", "restricted_read", "write", "high_risk"))
+G.register(_APP, FACTORY, check_grant=lambda n: _GRANT["fn"](n), shape=N.shape, served=("read", "restricted_read", "write", "high_risk"))
 
 
 def _app(grant=lambda n: True):
@@ -210,7 +211,10 @@ async def test_tool(name):
             assert req.content == b.encode()
     else:
         assert not req.content
-    assert json.loads(out) == {"a": [1]}  # nulls / empty values trimmed
+    if op.get("download"):  # a media answer is the file itself
+        assert json.loads(json.loads(out)["text"]) == {"a": [1], "b": None, "c": "", "d": {}}
+    else:
+        assert json.loads(out) == {"a": [1]}  # nulls / empty values trimmed
 
 
 @pytest.mark.asyncio

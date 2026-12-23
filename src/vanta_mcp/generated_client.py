@@ -22,7 +22,7 @@ from .errors import ToolError
 
 MAX_UPLOAD_BYTES = 5_000_000
 MAX_DOWNLOAD_BYTES = 1_000_000
-_TEXT_TYPES = ("text/", "application/xml", "application/yaml", "application/x-yaml", "image/svg+xml", "application/x-pem-file")
+_TEXT_TYPES = ("text/", "application/json", "application/xml", "application/yaml", "application/x-yaml", "image/svg+xml", "application/x-pem-file")
 
 
 class VantaApiError(Exception):
@@ -44,7 +44,8 @@ def _reason(resp: httpx.Response) -> str:
     try:
         body = resp.json()
     except ValueError:
-        return ""
+        t = (resp.text or "").strip()
+        return t[:300] if t and "<" not in t and "html" not in resp.headers.get("content-type", "").lower() else ""
     if isinstance(body, dict):
         for key in ("message", "error", "detail", "errors"):
             v = body.get(key)
@@ -69,7 +70,7 @@ def file_part(value: dict[str, Any]) -> tuple[str, bytes, str]:
 
 
 def is_file_value(v: Any) -> bool:
-    return isinstance(v, dict) and ("content_base64" in v or "text" in v)
+    return isinstance(v, dict) and "filename" in v and ("content_base64" in v or "text" in v)
 
 
 def _multipart(body: dict[str, Any]) -> dict[str, tuple]:
@@ -156,9 +157,11 @@ class GeneratedClient:
             if status >= 400:
                 why = _reason(resp)
                 raise VantaApiError(status, f"Vanta returned HTTP {status}" + (f": {why}" if why else ""))
-            if not resp.content or not resp.content.strip():
-                return None
             ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+            if is_read and path.endswith("/media"):  # a file, whatever its type; the answer is the whole file
+                return _file_answer(resp, ctype or "application/octet-stream")
+            if not resp.content or not resp.content.strip():
+                return None if status == 204 or is_read else {"_empty": status}
             if is_read and ctype and "json" not in ctype:
                 return _file_answer(resp, ctype)
             try:

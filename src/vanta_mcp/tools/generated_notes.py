@@ -10,6 +10,10 @@ UNTESTED = True
 
 # Presigned / temporary links are bearer credentials for a file: only the tools below return them.
 DROP_FIELDS = ("downloadUrl", "fileUrl", "companyLogo")
+DROP_PATTERN = r"passw(or)?d(hash|digest)?$"
+ACCEPTED_EMPTY = ("vanta_evaluate_document", "vanta_deactivate_test_entity", "vanta_reactivate_test_entity")
+OVERWRITES = ("vanta_archive_risk_scenario", "vanta_snooze_framework", "vanta_replace_document_resource_file",
+              "vanta_upload_trust_center_favicon", "vanta_upload_compliance_framework_badge")
 PAGING_PARAMS = (("page_size", "page_cursor"),)
 
 _LINK = "temporary pre-signed download links (bearer access to the file until they expire) in plain text"
@@ -66,6 +70,17 @@ def reject(op, args: dict[str, Any]) -> str | None:
 
 
 _OVERRIDES = {
+    "remove_people_from_group": "Removes the listed people from the group in Vanta; add them again with the add tool to undo.",
+    "mark_as_people": "Marks the listed accounts as people (they then count in people compliance); undo with the mark-as-not-people tool.",
+    "mark_as_not_people": "Marks the listed accounts as not people (they drop out of people compliance); undo with the mark-as-people tool.",
+    "update_trust_center_viewer": "Changes the viewer's access settings on the Trust Center; the previous settings are not kept, so note them first.",
+    "set_leave_for_person": "Records a leave period for the person in Vanta (replacing any existing one; the person becomes inactive); clear it with the clear-leave tool.",
+    "clear_leave_for_person": "Removes the recorded leave period of the person in Vanta (the person becomes active again); set it again to restore.",
+    "set_owner_for_control": "Replaces the owner of the control (a null userId removes the owner); the previous owner is not kept, so note it first.",
+    "set_owner_for_document": "Replaces the owner of the document (a null userId removes the owner); the previous owner is not kept, so note it first.",
+    "submit_risk_for_approval": "Submits the risk scenario for approval, which changes its approval status; withdraw it with the cancel-approval-request tool.",
+    "set_status_for_vendor": "Changes the status of the vendor in Vanta; the previous status is not kept, so note it first.",
+    "evaluate_document": "Requests an automated evaluation of the document; Vanta deduplicates repeated requests and answers 202 or 204 with no body. Read the result with the get-evaluation tool.",
     "create_deletion_request": "Submits a data deletion (right to be forgotten) request for a person; once processed the data is gone and cannot be restored.",
     "offboard_people": "Marks the people as offboarded and starts their offboarding tasks. Setting them active again is only possible in the Vanta app.",
     "deactivate_users": "Removes the users' access to Vanta. They can be re-invited in the Vanta app; this API has no reactivate call.",
@@ -161,8 +176,45 @@ EFFECTS = {o["name"]: _effect(o) for o in OPS if o["cls"] in ("write", "high_ris
 EFFECTS.update({o["name"]: _sensitive(o) for o in OPS if o["cls"] == "restricted_read" and o["name"] not in SECRET_TOOLS})
 
 
+def _trim(o):
+    if isinstance(o, dict):
+        return {k: v for k, v in ((k, _trim(v)) for k, v in o.items()) if v not in (None, "", {}, [])}
+    if isinstance(o, list):
+        return [_trim(v) for v in o]
+    return o
+
+
 def shape(op, kw, data):
-    """Downloaded files are returned whole (within the size limit) instead of going through the string cutter."""
+    """Files come back whole, links of the secret tools are never cut, and a cut list says how to get the rest."""
+    from . import generated as G
+
     if isinstance(data, dict) and set(data) == {"_file"}:
         return json.dumps(data["_file"], ensure_ascii=False)
-    return None
+    if isinstance(data, dict) and set(data) == {"_empty"}:
+        if (op.get("empty_ok") and data["_empty"] == 204) or (data["_empty"] == 202 and op["name"] in ACCEPTED_EMPTY):
+            return json.dumps({"ok": True})
+        return G.error_envelope("upstream_error", "Vanta answered HTTP %s without the record it normally returns. %s" % (data["_empty"], G.UNKNOWN), False)
+    if op["name"] in SECRET_TOOLS:
+        return json.dumps(_trim(data), ensure_ascii=False)  # links are returned whole, never cut
+    res = data.get("results") if isinstance(data, dict) else None
+    if not (isinstance(res, dict) and isinstance(res.get("data"), list)):
+        return None
+    items, n = res["data"], len(res["data"])
+    params = frozenset(p["py"] for p in op["params"])
+    if "page_size" not in params or "page_cursor" not in params:  # no paging parameters: nothing to continue with
+        k = min(n, G.MAX_ITEMS)
+        if k >= n:
+            return None
+        trial = {**data, "results": {**res, "data": items[:k], "_truncated": f"Showing the first {k} of {n} items; this tool has no paging parameter, so narrow the query."}}
+        return G.render(trial, params)
+    k = min(n, G.MAX_ITEMS)
+    while True:
+        trial = {**data, "results": {**res, "data": items[:k]}}
+        if k < n:
+            trial["results"]["pageInfo"] = {"hasNextPage": True}
+            trial["results"]["_truncated"] = (f"Showing the first {k} of {n} items; the page cursor is withheld because it points past the "
+                                              f"omitted ones. Repeat the same call (same page_cursor as before) with page_size={k} (or less), then pass pageInfo.endCursor as page_cursor for the next page.")
+        text = G.render(trial, params)
+        if '"partial"' not in text[:40] or k <= 1:
+            return text
+        k = max(1, k // 2)

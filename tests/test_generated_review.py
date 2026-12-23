@@ -106,6 +106,14 @@ async def test_write_200_not_json_is_unknown(net):
 
 @pytest.mark.asyncio
 async def test_write_empty_200_and_json_are_success(net):
+    net.reply = [(200, {"content": b""})]
+    e = err(await call(WRITE, **WARGS))
+    assert e["retryable"] is False and "may already have been carried out" in e["message"]
+    quiet = next(o for o in OPS if o["cls"] in ("write", "high_risk") and o.get("empty_ok") and not o["body"] and all(p["loc"] == "path" for p in o["params"]))
+    net.reply = [(200, {"content": b""})]
+    assert err(await call(quiet["name"], **{p["py"]: "x" for p in quiet["params"]}))["retryable"] is False
+    net.reply = [(204, {})]
+    assert json.loads(await call(quiet["name"], **{p["py"]: "x" for p in quiet["params"]})) == {"ok": True}
     net.reply = [(204, {})]
     assert json.loads(await call(WRITE, **WARGS)) == {"ok": True}
     net.reply = [(200, {"json": {"id": "v1", "name": "x"}})]
@@ -287,3 +295,75 @@ def test_changing_tools_describe_effects_and_have_no_confirm():
             assert t.annotations.readOnlyHint is True
 
 
+
+
+@pytest.mark.asyncio
+async def test_media_is_a_file_even_when_json_or_untyped(net):
+    args = {"document_id": "d", "uploaded_file_id": "u"}
+    doc = json.dumps([{"password": "p" * 900, "n": i} for i in range(60)])
+    net.reply = [(200, {"content": doc.encode(), "headers": {"content-type": "application/json"}})]
+    out = json.loads(await call("vanta_get_uploadedfile_media", **args))
+    assert out["text"] == doc and out["size_bytes"] == len(doc)
+    net.reply = [(200, {"content": b"\x00\x01" * 3000})]
+    out = json.loads(await call("vanta_get_uploadedfile_media", **args))
+    assert base64.b64decode(out["content_base64"]) == b"\x00\x01" * 3000
+
+
+@pytest.mark.asyncio
+async def test_secret_tool_links_and_cursor_are_never_cut(net):
+    rows = [{"id": str(i), "url": f"https://b.s3.example/{i}?sig=" + "a" * 1200} for i in range(60)]
+    net.reply = [(200, {"json": {"results": {"data": rows, "pageInfo": {"endCursor": "CUR", "hasNextPage": True}}}})]
+    out = json.loads(await call("vanta_list_information_request_auditor_files", audit_id="a", request_id="r"))
+    assert out["results"]["data"] == rows and out["results"]["pageInfo"]["endCursor"] == "CUR"
+
+
+@pytest.mark.asyncio
+async def test_cut_list_withholds_cursor_and_says_how_to_continue(net):
+    rows = [{"id": str(i), "name": "n" * 500} for i in range(80)]
+    net.reply = [(200, {"json": {"results": {"data": rows, "pageInfo": {"endCursor": "CUR", "hasNextPage": True}}}})]
+    out = json.loads(await call("vanta_list_vendors"))
+    k = len(out["results"]["data"])
+    assert 0 < k < 80 and "CUR" not in json.dumps(out) and f"page_size={k}" in out["results"]["_truncated"]
+    net.reply = [(200, {"json": {"results": {"data": rows[:3], "pageInfo": {"endCursor": "CUR", "hasNextPage": True}}}})]
+    assert json.loads(await call("vanta_list_vendors"))["results"]["pageInfo"]["endCursor"] == "CUR"
+
+
+@pytest.mark.asyncio
+async def test_only_declared_file_objects_become_file_parts(net):
+    net.reply = [(200, {"json": {"id": "q"}})]
+    await call("vanta_create_file_questionnaire", body={"displayName": "Q", "file": dict(FILE), "metadata": {"text": "hi"}})
+    c = net.sent[0].content
+    assert c.count(b"filename=") == 1 and b'{"text": "hi"}' in c
+
+
+@pytest.mark.asyncio
+async def test_irreversible_writes_are_destructive_and_password_keys_withheld(net):
+    tools = {t.name: t for t in APP._tool_manager.list_tools()}
+    for n in ("vanta_archive_risk_scenario", "vanta_replace_document_resource_file", "vanta_upload_trust_center_favicon"):
+        assert tools[n].annotations.destructiveHint is True
+    net.reply = [(200, {"json": {"results": {"data": [{"id": "1", "password": "x", "customFields": [{"label": "Admin Password", "value": "hunter2"}]}]}}})]
+    assert "hunter2" not in await call("vanta_list_people") and '"password"' not in await call("vanta_list_people")
+
+
+@pytest.mark.asyncio
+async def test_cut_list_without_paging_params_says_to_narrow(net):
+    rows = [{"id": str(i)} for i in range(120)]
+    net.reply = [(200, {"json": {"results": {"data": rows}}})]
+    out = json.loads(await call("vanta_list_trust_center_faqs", slug_id="s"))
+    assert "no paging parameter" in out["results"]["_truncated"] and "page_cursor" not in out["results"]["_truncated"]
+
+
+@pytest.mark.asyncio
+async def test_password_filter_keeps_password_policy_fields_and_html_is_not_echoed(net):
+    net.reply = [(200, {"json": {"results": {"data": [{"id": "c", "passwordManager": "x", "passwordMinimumLength": 8, "passwordHash": "h", "password": "p"}]}}})]
+    out = await call("vanta_list_people")
+    assert "passwordManager" in out and "passwordMinimumLength" in out and "passwordHash" not in out and '"password"' not in out
+    net.reply = [(400, {"content": b"Bad gateway <script>alert(1)</script>"})]
+    assert "script" not in json.dumps(err(await call(WRITE, **WARGS)))
+
+
+@pytest.mark.asyncio
+async def test_documented_empty_202_is_accepted(net):
+    net.reply = [(202, {"content": b""})]
+    o = BY["vanta_evaluate_document"]
+    assert json.loads(await call(o["name"], **{p["py"]: "x" for p in o["params"]})) == {"ok": True}
