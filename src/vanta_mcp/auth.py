@@ -50,7 +50,9 @@ def _log_and_raise(
     raise ToolError(code, message) from cause
 
 
-async def fetch_access_token(client_id: str, client_secret: str, settings: Settings) -> str:
+async def fetch_access_token(
+    client_id: str, client_secret: str, settings: Settings, scope: str | None = None
+) -> str:
     """Exchange (client_id, client_secret) for a short-lived Bearer token.
 
     Vanta's token endpoint is limited to 5 requests/minute shared across all
@@ -69,7 +71,7 @@ async def fetch_access_token(client_id: str, client_secret: str, settings: Setti
                     "grant_type": "client_credentials",
                     "client_id": client_id,
                     "client_secret": client_secret,
-                    "scope": settings.vanta_oauth_scope,
+                    "scope": scope or settings.vanta_oauth_scope,
                 },
             )
         except httpx.RequestError as exc:

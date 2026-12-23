@@ -15,11 +15,11 @@ SERVICE_INSTRUCTIONS = (
     "record when called with one. Typical flow: list with a status/severity "
     "filter to find what needs attention, then get by id for full detail. "
     "Offboarding checks use vanta_get_people with employment_status=FORMER. "
-    "No write tools exist in this service."
+    "These 7 tools never change anything. Further tools (more reads, writes, deletes, file upload and download) are listed only where an administrator has enabled them."
 )
 
 
-def create_mcp_server(settings: Settings) -> FastMCP:
+def create_mcp_server(settings: Settings, check_grant=None) -> FastMCP:
     """Build the FastMCP server instance and register all Vanta tools.
 
     `stateless_http=True` is required (not just "no session stickiness") --
@@ -55,5 +55,18 @@ def create_mcp_server(settings: Settings) -> FastMCP:
     people.register(mcp, client_factory, settings)
     monitored_computers.register(mcp, client_factory, settings)
     issues.register(mcp, client_factory, settings)
+
+    # Spec-generated tools: every one (reads included) is off by default and is only
+    # registered when the server supplies check_grant (explicit-grant gate).
+    from .generated_client import GeneratedClient
+    from .tools import generated
+
+    def generated_factory():
+        credentials = client_factory()
+        return None if credentials is None else GeneratedClient(credentials, settings)
+
+    from .tools import generated_notes
+
+    generated.register(mcp, generated_factory, check_grant=check_grant, shape=generated_notes.shape)
 
     return mcp
